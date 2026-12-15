@@ -12,6 +12,7 @@ import {
   Moon,
   Plus,
   Search,
+  ShieldCheck,
   Sun,
   UserRound,
   X,
@@ -20,7 +21,8 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { toggleTheme } from "@/lib/theme";
 import { loginHref } from "@/lib/next-url";
-import { NOTIFICATIONS_DISABLED_TITLE, NOTIFICATIONS_ENABLED } from "@/lib/features";
+import { useClientConfig, useFeatureFlag } from "@/lib/client-config-context";
+import type { FeatureFlagName } from "@/lib/client-config";
 import { Avatar } from "../ui/Avatar";
 import { LinkButton } from "../ui/Button";
 
@@ -32,9 +34,12 @@ type NavItem = {
   label: string;
   icon: LucideIcon;
   match: (p: string) => boolean;
-  /** Shown greyed out with this tooltip instead of a link. */
+  /** While this flag is off, shown greyed out with `disabledTitle` as its tooltip instead of a link. */
+  flag?: FeatureFlagName;
   disabledTitle?: string;
 };
+
+const NOTIFICATIONS_DISABLED_TITLE = "Notifications are unavailable right now";
 
 const BROWSE: NavItem = {
   href: "/",
@@ -58,10 +63,18 @@ const WORKSPACE: NavItem[] = [
     label: "Notifications",
     icon: Bell,
     match: (p) => p.startsWith("/notifications"),
-    disabledTitle: NOTIFICATIONS_ENABLED ? undefined : NOTIFICATIONS_DISABLED_TITLE,
+    flag: "notifications",
+    disabledTitle: NOTIFICATIONS_DISABLED_TITLE,
   },
   { href: "/account", label: "Account", icon: UserRound, match: (p) => p.startsWith("/account") },
 ];
+
+const ADMIN: NavItem = {
+  href: "/admin",
+  label: "Admin",
+  icon: ShieldCheck,
+  match: (p) => p.startsWith("/admin"),
+};
 
 function pageTitle(pathname: string): string {
   if (pathname === "/") return "Auctions";
@@ -73,6 +86,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/bids")) return "My Bids";
   if (pathname.startsWith("/notifications")) return "Notifications";
   if (pathname.startsWith("/account")) return "Account";
+  if (pathname.startsWith("/admin")) return "Admin";
   return "Bidder";
 }
 
@@ -92,9 +106,10 @@ const navItemClass = (active: boolean) =>
   }`;
 
 function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: string; onNavigate?: () => void }) {
+  const { featureFlags } = useClientConfig();
   const active = item.match(pathname);
   const Icon = item.icon;
-  if (item.disabledTitle) {
+  if (item.flag && !featureFlags[item.flag]) {
     return (
       <span aria-disabled="true" title={item.disabledTitle} className={`${navItemClass(false)} cursor-not-allowed opacity-50 hover:text-fg/80`}>
         <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} />
@@ -116,7 +131,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
 
 function Sidebar({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
   const loginUrl = loginHref(pathname);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   return (
     <div className="flex h-full flex-col gap-7 overflow-y-auto px-4 py-6">
       <div className="px-2">
@@ -144,6 +159,12 @@ function Sidebar({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
                 New auction
               </Link>
             </div>
+          </div>
+        )}
+
+        {user && isAdmin && (
+          <div className="flex flex-col gap-0.5">
+            <NavLink item={ADMIN} pathname={pathname} onNavigate={onNavigate} />
           </div>
         )}
       </nav>
@@ -230,6 +251,7 @@ function ThemeToggle() {
 
 function TopBar({ pathname, onOpenMenu }: { pathname: string; onOpenMenu: () => void }) {
   const { user, loading } = useAuth();
+  const notificationsEnabled = useFeatureFlag("notifications");
   return (
     <header className="sticky top-0 z-30 flex flex-wrap items-center gap-3 rounded-t-2xl border-b border-line bg-surface px-5 py-3.5 sm:px-8">
       <button type="button" onClick={onOpenMenu} aria-label="Open menu" className={`${iconButtonClass} lg:hidden`}>
@@ -246,7 +268,7 @@ function TopBar({ pathname, onOpenMenu }: { pathname: string; onOpenMenu: () => 
         <ThemeToggle />
         {loading ? null : user ? (
           <>
-            {NOTIFICATIONS_ENABLED ? (
+            {notificationsEnabled ? (
               <Link
                 href="/notifications"
                 aria-label="Notifications"

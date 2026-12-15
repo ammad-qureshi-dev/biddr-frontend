@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "./config";
 import type {
   ApiResponse,
+  AppConfiguration,
   AppUser,
   AuctionRequest,
   AuctionResponse,
@@ -8,6 +9,8 @@ import type {
   AuctionSummaryResponse,
   BidSummaryResponse,
   ContactType,
+  EnvironmentType,
+  FeatureFlag,
   ItemResponse,
   ItemSummaryResponse,
   NotificationResponse,
@@ -53,6 +56,11 @@ async function request<T>(
     throw new ApiError(res.status, messages.length ? messages : ["Please sign in to continue."]);
   }
 
+  // e.g. DELETE /admin/v1/configs/{name}
+  if (res.status === 204) {
+    return { data: null, completedAt: "", requestId: "", messages: [] };
+  }
+
   let body: ApiResponse<T>;
   try {
     body = (await res.json()) as ApiResponse<T>;
@@ -78,6 +86,9 @@ function post<T>(path: string, body?: unknown) {
     method: "POST",
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then((r) => r.data as T);
+}
+function del<T>(path: string) {
+  return request<T>(path, { method: "DELETE" }).then((r) => r.data as T);
 }
 function put<T>(path: string, body?: unknown) {
   return request<T>(path, {
@@ -267,12 +278,70 @@ export const notificationApi = {
     });
     if (params.contactType) qs.set("contactType", params.contactType);
     return get<PageResponse<NotificationResponse>>(
-      `/notification/api/v1/notification/inbox?${qs.toString()}`,
+      `/notification/api/v1/inbox?${qs.toString()}`,
     );
   },
 
   updateStatus: (notificationId: string, status: NotificationStatus) =>
     put<string>(
-      `/notification/api/v1/notification/${notificationId}?status=${status}`,
+      `/notification/api/v1/${notificationId}?status=${status}`,
     ),
+};
+
+// -- admin (ADMIN role only) ---------------------------------------------------
+
+const ADMIN = "/api/admin/v1";
+
+export const adminApi = {
+  listFeatureFlags: (environment: EnvironmentType) =>
+    get<FeatureFlag[]>(`${ADMIN}/feature-flags?environment=${environment}`),
+
+  /** Creates the flag for every environment; on/off per `enabledByEnvironment`, active by default. */
+  createFeatureFlag: (input: {
+    name: string;
+    enabled?: boolean;
+    enabledByEnvironment?: Partial<Record<EnvironmentType, boolean>>;
+    active?: boolean;
+  }) => post<FeatureFlag[]>(`${ADMIN}/feature-flags`, input),
+
+  /** Changes one environment's flag; a field left out keeps its current value. */
+  updateFeatureFlag: (
+    name: string,
+    environment: EnvironmentType,
+    input: { enabled?: boolean; active?: boolean },
+  ) =>
+    put<FeatureFlag>(
+      `${ADMIN}/feature-flags/${encodeURIComponent(name)}/${environment}`,
+      input,
+    ),
+
+  /** Flips an active flag for one environment. */
+  toggleFeatureFlag: (name: string, environment: EnvironmentType) =>
+    post<FeatureFlag>(
+      `${ADMIN}/feature-flags/${encodeURIComponent(name)}/${environment}/toggle`,
+    ),
+
+  /** Deletes the flag for every environment; the backend falls back to its yaml value. */
+  deleteFeatureFlag: (name: string) =>
+    del<void>(`${ADMIN}/feature-flags/${encodeURIComponent(name)}`),
+
+  listConfigs: (environment: EnvironmentType) =>
+    get<AppConfiguration[]>(`${ADMIN}/configs?environment=${environment}`),
+
+  /** Creates the value for every environment: `config` unless `configsByEnvironment` overrides it. */
+  createConfig: (input: {
+    name: string;
+    config?: string;
+    configsByEnvironment?: Partial<Record<EnvironmentType, string>>;
+  }) => post<AppConfiguration[]>(`${ADMIN}/configs`, input),
+
+  /** Changes the value for one environment only. */
+  updateConfig: (name: string, environment: EnvironmentType, config: string) =>
+    put<AppConfiguration>(
+      `${ADMIN}/configs/${encodeURIComponent(name)}/${environment}`,
+      { config },
+    ),
+
+  /** Deletes the value for every environment; the backend falls back to its yaml value. */
+  deleteConfig: (name: string) => del<void>(`${ADMIN}/configs/${encodeURIComponent(name)}`),
 };

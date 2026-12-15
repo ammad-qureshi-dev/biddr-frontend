@@ -245,6 +245,27 @@ There is **no separate error response shape** — failures are still an `ApiResp
 
 ---
 
+## Admin
+
+- The JWT in the `token` cookie carries a **`role` claim: `USER` or `ADMIN`** (missing on tokens for users created before roles existed; the backend treats those as `USER`). The cookie is httpOnly in production, so the browser reads the role from this app's own **`GET /session`** route handler, which decodes the cookie server-side and returns `{ role }`. The signature isn't checked there; it only decides what UI to show. The backend's `@PreAuthorize("hasRole('ADMIN')")` is what actually protects admin endpoints.
+- When the signed-in user is an `ADMIN`, the sidebar shows an **Admin** item linking to `/admin`. The `/admin` layout reads the cookie server-side and redirects anyone else to `/`.
+- The admin page (backend `AppConfigurationController`, under `/api/admin/v1`, which this app proxies as `/api/api/admin/v1`) has one **Development / Production** switch at the top (defaulting to the environment this build talks to) that drives both cards. Flags and config values are stored **one row per name per environment**; creating or deleting one acts on every environment, and editing acts on the selected environment only.
+  - **Feature flags** (`/feature-flags`): a table of name, status (On / Off, or Retired), and last update.
+    - The switch turns a flag on or off for that environment (`PUT /feature-flags/{name}/{env}` with `{ enabled }`; an explicit value rather than the flip-only `.../toggle`, so double clicks and two admins can't fight).
+    - **Retire / Reactivate** sets `active`. A retired flag reads as off and its switch is disabled until it's reactivated.
+    - **Add flag** creates it for every environment, with an "On in Development" / "On in Production" choice (`enabledByEnvironment`); new flags are active.
+    - **Delete** (with a confirm) removes it from every environment; the backend falls back to `feature-flag.<name>` in its yaml, else off.
+    - **Known gap:** the backend's `isEnabled(name)` reads these rows, but the scheduler and Kafka producer still read the yaml-backed `FeatureFlags` record (`sendNotifications`, `runRecomputeHighestBidsAfterBidExpires`, `runCloseAuctionScheduleJob`), so switching those three here doesn't change behavior yet.
+  - **Configuration** (`/configs`): a table of name, value, and last update. **Add value** creates it for every environment (one value, or a different one per environment). **Edit** changes the selected environment's value. **Delete** (with a confirm) removes it from every environment, and the backend goes back to its yaml value.
+  - The backend caches flags and values for 60 seconds, so a change can take up to a minute to apply. Don't store secrets here.
+- **Frontend flags and config (`frontend.*`).** Any flag or config value whose name starts with `frontend.` is also served, for this backend's environment, by a **public, unauthenticated** `GET /api/v1/client-config` (backend `ClientConfigController`; returns `{ featureFlags: { name: enabled }, configs: { name: value } }`, a flag counting as on only when it's active and enabled; cached 60s). Anyone can read these, signed in or not, so a `frontend.` name must never hold a secret.
+  - The root layout fetches it on the server (`lib/client-config.server.ts`, cached 60s, 3s timeout) and injects it with `ClientConfigProvider`. Code drops the prefix: server components call `await getFeatureFlag("notifications")` / `getConfigValue(name)`, client components `useFeatureFlag("notifications")` / `useConfigValue(name)`.
+  - Every flag the frontend reads is listed with its default in `FEATURE_FLAG_DEFAULTS` (`lib/client-config.ts`); the default applies when there's no `frontend.<name>` row or the backend can't be reached, so a page never fails over it. Config fallbacks go in `CONFIG_DEFAULTS`.
+  - Current flags: **`frontend.notifications`** (default on): the Notifications inbox. Off greys out the sidebar item and top-bar bell (tooltip "Notifications are unavailable right now") and sends `/notifications` home.
+  - A change on the Admin page reaches pages within about two minutes (the backend's cache plus the frontend's).
+
+---
+
 ## Payments — not yet available
 
 A `payments` service exists in the backend repo, but it currently has **no REST controller, no API-gateway route, and no implemented business logic** — just a bare application scaffold and a single JPA entity (`itemId`, `ownerId`, `accepted`, a 3-day request-expiry field). There is nothing for the frontend to integrate against yet. Do not build any payment-related screens or flows in this rebuild; treat "handle the winning bidder's payment" as entirely out of scope until this service has real endpoints.

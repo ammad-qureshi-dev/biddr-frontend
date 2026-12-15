@@ -3,6 +3,8 @@ import { Inter, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { ToastProvider } from "@/lib/toast-context";
+import { ClientConfigProvider } from "@/lib/client-config-context";
+import { getClientConfig } from "@/lib/client-config.server";
 import { AppShell } from "./components/domain/AppShell";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
 
@@ -26,11 +28,13 @@ export const metadata: Metadata = {
   description: "Live auctions for general goods, vehicles, and real estate.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Feature flags and config values from the Admin page (`frontend.*`), injected for client components.
+  const clientConfig = await getClientConfig();
   return (
     <html lang="en" data-theme="dark" className={`${inter.variable} ${instrumentSerif.variable}`} suppressHydrationWarning>
       <head>
@@ -42,11 +46,13 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans antialiased">
-        <AuthProvider>
-          <ToastProvider>
-            <AppShell>{children}</AppShell>
-          </ToastProvider>
-        </AuthProvider>
+        <ClientConfigProvider value={clientConfig}>
+          <AuthProvider>
+            <ToastProvider>
+              <AppShell>{children}</AppShell>
+            </ToastProvider>
+          </AuthProvider>
+        </ClientConfigProvider>
       </body>
     </html>
   );

@@ -42,6 +42,10 @@ const nextConfig: NextConfig = {
 
   poweredByHeader: false,
 
+  // lib/client-config.server.ts calls the backend directly from the server. Inlined at build time
+  // so it always matches the rewrite below. Only server code reads it.
+  env: { API_URL: apiUrl },
+
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -176,3 +176,25 @@ export type PageResponse<T> = {
   totalPages: number;
   hasNext: boolean;
 };
+
+// -- admin -------------------------------------------------------------------
+
+export type EnvironmentType = "DEVELOPMENT" | "PRODUCTION";
+
+/** One config value for one environment (a row of admin.app_configuration). */
+export type AppConfiguration = {
+  name: string;
+  environmentType: EnvironmentType;
+  config: string;
+  updatedAt: string;
+};
+
+/** One flag for one environment (a row of admin.feature_flag). */
+export type FeatureFlag = {
+  name: string;
+  environmentType: EnvironmentType;
+  enabled: boolean;
+  /** A retired flag: reads as off and can't be toggled until reactivated. */
+  active: boolean;
+  updatedAt: string;
+};

@@ -10,11 +10,15 @@ import {
 } from "react";
 import { appUserApi, authApi } from "./api";
 import type { AppUser } from "./types";
+import type { UserRole } from "./session";
 
 const STORAGE_KEY = "bidder.userId";
 
 type AuthContextValue = {
   user: AppUser | null;
+  /** From the auth cookie's `role` claim; `null` when signed out. */
+  role: UserRole | null;
+  isAdmin: boolean;
   loading: boolean;
   login: (input: {
     email?: string;
@@ -33,17 +37,32 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** The cookie is httpOnly in production, so the role comes from this app's `/session` route. */
+async function fetchRole(): Promise<UserRole | null> {
+  try {
+    const res = await fetch("/session", { credentials: "include", cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { role: UserRole | null };
+    return body.role;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
+  const [role, setRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadUser = useCallback(async (userId: string) => {
     try {
-      const profile = await appUserApi.getById(userId);
+      const [profile, nextRole] = await Promise.all([appUserApi.getById(userId), fetchRole()]);
       setUser(profile);
+      setRole(nextRole);
     } catch {
       window.localStorage.removeItem(STORAGE_KEY);
       setUser(null);
+      setRole(null);
     }
   }, []);
 
@@ -85,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       window.localStorage.removeItem(STORAGE_KEY);
       setUser(null);
+      setRole(null);
     }
   }, []);
 
@@ -95,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, register, logout, refreshUser }}
+      value={{ user, role, isAdmin: role === "ADMIN", loading, login, register, logout, refreshUser }}
     >
       {children}
     </AuthContext.Provider>
